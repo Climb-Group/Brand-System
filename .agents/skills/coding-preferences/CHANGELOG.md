@@ -1,5 +1,14 @@
 # Changelog
 
+- 2026-12-18: RES-94 adds `references/vendors.md` (vendor SDK source under `externals/` plus the former vendor skills' house rules) and folds the retired `git-worktrees` and `creating-pull-requests` skills into `references/agent-git.md`.
+- 2026-12-18: RES-94 folds the retired `feature-flags` skill into `references/feature-flags*.md` and drops companions removed in the house skill prune; vendor SDK detail now comes from Context7.
+- 2026-12-01: HOUSERULES-8 `references/docs.md`: daily Graphify snapshots are Actions artifacts only; no graph commits or pull requests.
+- 2026-12-14: RES-89 `references/agent-git.md`: the repository's `AGENT_IDENTITY` names the machine user, PRs are opened by it or an app, and platforms without a bot identity add the AI-03 callout.
+- 2026-12-01: HOUSERULES-6 `references/agent-git.md`: agents always commit under their own identity; a human's identity only on that human's manual request in the session.
+- 2026-11-28: EVE-332 `references/agent-git.md`: a maintainer's own PR is certified by `Accountable human` alone under AI-03.
+- 2026-11-27: RES-74 separates ignored local navigation from automation-owned tracked snapshots; daily main signed PRs retain normal protections and the commit guard rejects manual generated output.
+- 2026-11-20: Align `references/agent-git.md` with AI-03's author-matched provenance and separate human PR certification.
+- 2026-11-17: Use colon-separated Nx tags and Eventiva's intersecting 16-constraint baseline; remove the obsolete database import exemption and distinguish cycle checks in `references/architecture.md` (EVE-22).
 - 2026-09-26: Effect repositories install the Effect Language Service (tsconfig plugin, patched tsc via `prepare`, workspace TypeScript in editors) and Effect Dev Tools (extension recommendation, opt-in `EFFECT_DEVTOOLS` layer) by default. See `references/effect.md`.
 
 Rolling window - the last 30 entries, newest first. When you add an entry,

@@ -13,11 +13,14 @@
 //   node tools/dev/commit-check.mjs --message "<text>"     check a message
 //     --author "Name <email>"   the author to check against; git's by default
 //     --no-diff                 skip the staged-text scan
+// TASK_LINEAR_PREFIX in house sync.values opts a repository into paired
+// Linear/GitHub issue references. Unmapped repositories default to none.
+// This offline check verifies syntax, not remote mapping or acceptance.
 //
 // `node tools/dev/surfaces.mjs install` (run by setup) installs it as
 // .git/hooks/commit-msg. It has no dependencies and never talks to the
-// network. HOUSE_SKIP_COMMIT_CHECK=1 skips it for one emergency commit; the
-// smartcloud check on the pull request still applies every rule.
+// network. HOUSE_SKIP_COMMIT_CHECK=1 skips ordinary checks for an emergency
+// commit, but never the generated-output guard. PR policy still applies.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,7 +41,8 @@ const EMOJI = /\p{Extended_Pictographic}/u
 const HOST_LINE = /^(?:claude-session|made-with|generated-by|generated with|🤖)/i
 
 // Staged files the dash scan leaves alone: generated, vendored or not text.
-const SKIP_PATH = /^(?:graphify-out\/|externals\/|docs\/reference\/|LLMS\.md$|CHANGELOG\.md$|.*lock\.(?:yaml|json)$|.*\.(?:min\.js|map|svg|png|jpe?g|gif|pdf|woff2?|ttf|ico)$)/
+// The Linear mirror paths preserve verbatim source, not human-authored prose.
+const SKIP_PATH = /^(?:graphify-out\/|graphify-snapshot\/|externals\/|docs\/reference\/|docs\/planning\/issues\/|tools\/documentation\/linear-snapshot\.json$|LLMS\.md$|CHANGELOG\.md$|.*lock\.(?:yaml|json)$|.*\.(?:min\.js|map|svg|png|jpe?g|gif|pdf|woff2?|ttf|ico)$)/
 
 // TypeScript the code scan covers: sources, not tests, typings, vendored code
 // or repository tooling (coding-preferences, references/effect.md).
@@ -99,9 +103,11 @@ const parseMessage = (message) => {
  *
  * @param {string} message
  * @param {{ name: string, email: string }} author
+ * @param {string} linearPrefix - Configured team key, or none for unmapped repositories.
  * @returns {string[]}
+ * @comment Has commitment issues. Specifically, yours.
  */
-export const checkMessage = (message, author) => {
+export const checkMessage = (message, author, linearPrefix = 'none') => {
   const problems = []
   const { subject, lines, trailers } = parseMessage(message)
   const text = lines.join('\n')
@@ -117,23 +123,30 @@ export const checkMessage = (message, author) => {
   // (the pull request check exempts merge commits too, and fixups never land).
   if (subject === '' || GIT_GENERATED.test(subject)) return [...new Set(problems)]
 
+  // Opt in through the existing renderer, not by guessing tracker IDs from
+  // branch names or contacting a tracker in a local commit hook.
+  if (linearPrefix !== 'none') {
+    if (!/^[A-Z][A-Z0-9]*$/.test(linearPrefix)) {
+      problems.push('An invalid task Linear prefix was rendered; set TASK_LINEAR_PREFIX to the verified team key or none in house sync.values.')
+    } else {
+      const linear = new RegExp(`(?:^|[^A-Za-z0-9_-])${linearPrefix}-[1-9]\\d*(?![A-Za-z0-9_-])`)
+      const github = /(?:^|[\s(,])(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d*|https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/[1-9]\d*)(?=$|[\s),.;])/m
+      if (!linear.test(text)) problems.push(`Reference the owning ${linearPrefix} issue in this task commit, including generated docs/graph commits; use a verified ID, never a placeholder.`)
+      if (!github.test(text)) problems.push('Reference the verified linked, qualified GitHub issue as owner/repo#number or https://github.com/owner/repo/issues/number; a bare #number or pull request is not a mapping. Use Refs for partial delivery, not closing keywords.')
+    }
+  }
+
   const trailer = (key) =>
     trailers
       .filter((line) => line.toLowerCase().startsWith(`${key.toLowerCase()}: `))
       .map((line) => line.slice(key.length + 2).trim())
 
-  if (isAi(author)) {
-    problems.push(
-      `The commit author "${author.name} <${author.email}>" is an AI tool. Set the author to the accountable human: git -c user.name="Name" -c user.email="you@example.com" commit ..., or GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL. See ${POLICY}/AI_POLICY.md#ai-03`,
-    )
-  }
+  // Before signing, identity text proves neither platform nor human consent.
+  // An agent's matching trailer records provenance; PR certification is separate.
   const signOffs = trailer('Signed-off-by').map(parseIdentity).filter((identity) => identity !== undefined)
-  for (const signer of signOffs) {
-    if (isAi(signer)) problems.push(`Signed-off-by "${signer.name} <${signer.email}>" names an AI tool; only a person certifies the DCO (AI-03). See ${POLICY}/AI_POLICY.md#ai-03`)
-  }
-  if (!signOffs.some((signer) => !isAi(signer) && signer.email === author.email)) {
+  if (!signOffs.some((signer) => signer.email === author.email.toLowerCase())) {
     problems.push(
-      `No Signed-off-by matching the author <${author.email}>. Commit with git commit -s as the accountable human; an agent adds someone's sign-off only where they set it up. See ${POLICY}/CONTRIBUTING.md#dco`,
+      `No Signed-off-by matching the author <${author.email}>. Use git commit -s with your authorized identity. An agent's own trailer is provenance only and needs separate human PR certification. See ${POLICY}/AI_POLICY.md#ai-03`,
     )
   }
   for (const value of trailer('Co-authored-by')) {
@@ -146,11 +159,95 @@ export const checkMessage = (message, author) => {
       )
     }
   }
+  // Assisted-by declares AI help, so the AI-02 credit has to sit beside it. The
+  // pull request check fails the same commit, and by then the only fix is to
+  // rewrite pushed history, so say it here while the message is still a draft.
+  const credited = trailer('Co-authored-by')
+    .map(parseIdentity)
+    .some((coAuthor) => coAuthor !== undefined && isAi(coAuthor))
+  if (trailer('Assisted-by').length > 0 && !credited) {
+    problems.push(
+      `Assisted-by is present but no Co-authored-by credits the AI tool. Add, above the sign-off, Co-authored-by: <tool and model> <the tool's attribution address>, for example "Claude Opus 5.5 <noreply@anthropic.com>" (AI-02). See ${POLICY}/AI_POLICY.md#ai-02`,
+    )
+  }
   for (const line of trailers.concat(lines.filter((line) => HOST_LINE.test(line)))) {
     if (HOST_LINE.test(line))
       problems.push(`Remove the host attribution line "${line.trim()}"; the Co-authored-by trailer and the sign-off are the only attribution (AI-02). See ${POLICY}/AI_POLICY.md#ai-02`)
   }
   return [...new Set(problems)]
+}
+
+/**
+ * Bind a commit to its author's own GitHub-verified signing account.
+ * A trusted CI adapter supplies immutable-commit API data. This pure
+ * evaluator neither classifies authors nor runs in the pre-signature hook;
+ * the same account-binding rule works without a per-tool fingerprint list.
+ *
+ * @param {object} commit - GitHub commit data, never candidate-authored evidence.
+ * @param {object} commit.author - Git actor including its resolved user account.
+ * @param {object|null} commit.signature - GitHub signature validity, state and signer.
+ * @returns {string[]} Corrective failures; passing does not certify the human DCO.
+ */
+export const checkAuthorSignature = ({ author, signature }) => {
+  const authorId = author?.user?.databaseId
+  const signerId = signature?.signer?.databaseId
+  if (signature?.isValid !== true || signature.state !== 'VALID' || !Number.isSafeInteger(authorId) || authorId <= 0 || signerId !== authorId) {
+    return ['Sign with your own identity: require a VALID GitHub signature whose signer account matches the resolved author account. Agent-authored commits must use that agent account, not a human signing account.']
+  }
+  return []
+}
+
+/**
+ * Evaluate human certification for PRs containing agent-authored commits.
+ *
+ * Pure policy only, not called by the pre-signature hook. A trusted CI adapter
+ * must supply complete author classifications from trusted account policy,
+ * the PR author's repository permission from GitHub's collaborator permission
+ * API, configured maintainer accounts, and complete authenticated review data.
+ * No CI adapter is activated by this function.
+ *
+ * @param {object} evidence - Trusted normalized PR evidence, never PR-supplied JSON.
+ * @param {string} evidence.headSha - Immutable PR head being certified.
+ * @param {boolean} evidence.commitsComplete - Whether all PR commits were classified.
+ * @param {string[]} evidence.commitKinds - agent, human or trusted-bot; unknown fails closed.
+ * @param {string} [evidence.authorLogin] - PR author login from the GitHub PR object.
+ * @param {string} [evidence.authorPermission] - The author's `permission` from GET /repos/{owner}/{repo}/collaborators/{login}/permission.
+ * @param {string[]} [evidence.humanLogins] - Maintainer certifiers from trusted policy, not the PR body.
+ * @param {string} [evidence.accountableHuman] - Existing AI-21 accountable-human field.
+ * @param {string} [evidence.humanReview] - Existing AI-21 human-review field.
+ * @param {boolean} [evidence.reviewsComplete] - Whether every review page was read successfully.
+ * @param {object[]} [evidence.reviews] - GitHub review objects, including id, state, commit_id, body and user.
+ * @returns {string[]} Unsatisfied certification requirements; empty does not grant merge authority.
+ */
+export const checkPullRequestCertification = ({ headSha, commitsComplete, commitKinds, authorLogin, authorPermission, humanLogins, accountableHuman, humanReview, reviewsComplete, reviews }) => {
+  if (commitsComplete !== true || !Array.isArray(commitKinds) || commitKinds.length === 0 || commitKinds.some((kind) => !['agent', 'human', 'trusted-bot'].includes(kind))) {
+    return ['Classify every PR author using trusted account policy before deciding whether human PR certification is required.']
+  }
+  // Ordinary human sign-off and existing AI-21 gates remain independent.
+  // GitHub forbids self-approval, so human-authored PRs do not use this path.
+  if (!commitKinds.includes('agent')) return []
+  const login = accountableHuman?.replace(/^@/, '').toLowerCase()
+  const author = authorLogin?.toLowerCase()
+  // AI-03 maintainer path (Jonathan, 2026-11-28): a maintainer's own PR is
+  // certified by naming the author as accountable human. GitHub forbids
+  // self-approval, so requiring a review here would block every agent PR the
+  // maintainer's account opens. Maintainer status comes only from the
+  // authenticated repository permission, never from a description field.
+  if (author && ['admin', 'maintain'].includes(authorPermission)) {
+    return login === author ? [] : ['Name the PR author in `Accountable human`: on a maintainer\'s own PR that field is the AI-03 certification.']
+  }
+  const failure = ['Fill `Accountable human` and `Human review`, then obtain an exact-head DCO approval from a maintainer other than the author. Agent sign-offs and PR description fields alone never certify an outside contribution.']
+  if (!/^[a-f0-9]{40}$/.test(headSha ?? '') || !login || !humanReview?.trim() || reviewsComplete !== true || !Array.isArray(reviews)) return failure
+  const maintainers = new Set((humanLogins ?? []).map((human) => human.toLowerCase()))
+  maintainers.delete(author)
+  const certificate = 'DCO certification: I certify the Developer Certificate of Origin for all changes in this pull request.'
+  for (const maintainer of maintainers) {
+    const own = reviews.filter((review) => review.user?.login?.toLowerCase() === maintainer)
+    if (own.length === 0 || own.some((review) => !Number.isSafeInteger(review.id) || review.id <= 0)) continue
+    const latest = own.reduce((newest, review) => review.id > newest.id ? review : newest)
+    if (latest.user.type === 'User' && latest.state === 'APPROVED' && latest.commit_id === headSha && latest.body?.trim() === certificate) return []
+  }
+  return failure
 }
 
 /**
@@ -160,6 +257,7 @@ export const checkMessage = (message, author) => {
  *
  * @param {string} diff - `git diff --cached --unified=1` output.
  * @returns {string[]}
+ * @comment Where em dashes come to be dashed.
  */
 export const checkStagedText = (diff) => {
   const problems = []
@@ -189,7 +287,7 @@ export const checkStagedText = (diff) => {
     if (!line.startsWith('+') || line.startsWith('+++')) continue
     const text = line.slice(1)
     if (LONG_DASH.test(text))
-      report(`${file}:dash`, `${file}: an added line contains an em or en dash; use ASCII hyphen-minus in agent-authored text (house standard no-em-or-en-dashes).`)
+      report(`${file}:dash`, `${file}: an added line contains an em or en dash; use ASCII hyphen-minus in agent-authored text (AGENTS.md, Writing rules).`)
     if (source && !COMMENT_LINE.test(text)) {
       const code = codeOnly(text)
       if (ANY_TYPE.test(code))
@@ -206,8 +304,26 @@ export const checkStagedText = (diff) => {
 // so the buffer is well above Node's default of one megabyte.
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 })
 
+/**
+ * Reject generated graph content before message exemptions or staged-text switches.
+ * Graphify output is never committed: local graphs are ignored build products and
+ * main navigation is published only as an Actions artifact. Deleting formerly
+ * tracked output, and the two graphify-out configuration files, stay ordinary changes.
+ * This is an accident guard, not authentication.
+ *
+ * @returns {string[]} Problems to report; empty when the staged change carries no graph output.
+ */
+const checkGeneratedGraph = () => {
+  const fields = git('diff', '--cached', '--name-status', '--no-renames', '-z').split('\0')
+  const changes = []
+  for (let i = 0; i + 1 < fields.length; i += 2) changes.push({ status: fields[i], path: fields[i + 1] })
+  const generated = changes.filter(({ status, path }) => status !== 'D' && (path.startsWith('graphify-snapshot/') ||
+    (path.startsWith('graphify-out/') && !['graphify-out/.gitignore', 'graphify-out/.gitattributes'].includes(path))))
+  if (generated.length === 0) return []
+  return ['Generated graph commits cause merge conflicts and are never committed; graph navigation is rebuilt locally and published by repository automation as a workflow artifact. Unstage generated output and commit source/configuration changes instead.']
+}
+
 const main = () => {
-  if (process.env['HOUSE_SKIP_COMMIT_CHECK'] === '1') return 0
   const args = process.argv.slice(2)
   let message
   let author
@@ -224,6 +340,12 @@ const main = () => {
     console.error('usage: node tools/dev/commit-check.mjs <message-file> | --message "<text>" [--author "Name <email>"] [--no-diff]')
     return 2
   }
+  const graphProblems = checkGeneratedGraph()
+  if (graphProblems.length > 0) {
+    for (const problem of graphProblems) console.error(`commit-check: ${problem}`)
+    return 1
+  }
+  if (process.env['HOUSE_SKIP_COMMIT_CHECK'] === '1') return 0
   if (author === undefined) {
     // "Name <email> 1700000000 +0000"
     const ident = git('var', 'GIT_AUTHOR_IDENT').trim().replace(/\s+\d+\s+[+-]\d{4}$/, '')
@@ -232,7 +354,10 @@ const main = () => {
   }
   // A merge or revert in progress stages already-reviewed changes; only the message is checked.
   if (scanDiff && ['MERGE_HEAD', 'REVERT_HEAD'].some((head) => existsSync(resolve(git('rev-parse', '--git-path', head).trim())))) scanDiff = false
-  const problems = [...checkMessage(message, author), ...(scanDiff ? checkStagedText(git('diff', '--cached', '--unified=1', '--no-color')) : [])]
+  // Keep rendered configuration as data: even quotes/newlines cannot become
+  // executable JavaScript before the team-key validation runs.
+  const linearPrefix = readFileSync(new URL('./commit-check-linear-prefix.txt', import.meta.url), 'utf8').trim()
+  const problems = [...checkMessage(message, author, linearPrefix), ...(scanDiff ? checkStagedText(git('diff', '--cached', '--unified=1', '--no-color')) : [])]
   for (const problem of problems) console.error(`commit-check: ${problem}`)
   if (problems.length > 0) console.error('commit-check: the commit was not made. Fix the message or the staged text, or set HOUSE_SKIP_COMMIT_CHECK=1 for an emergency commit; the pull request check still applies.')
   return problems.length === 0 ? 0 : 1
