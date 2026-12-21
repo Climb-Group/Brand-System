@@ -5,8 +5,8 @@ license: Proprietary
 metadata:
   owner: ClimbGroup marketing
   tokens: tokens/brand.tokens.json
-  sources: the ClimbUK brand book, the Climb27 homepage and affiliate page, the decision that every asset ships with sources the team can edit in free tools (October 2026), the decision to keep team-only material in an internal folder that is never published (October 2026), the review of the posts for an organiser ClimbUK partners with (October 2026), the reviews of the Climb27 flyers (October 2026), the review of the Climb26 sales brochures (October 2026), the two reviews of the Climb27 sales brochures (October 2026), the two reviews of the partners web pages (October 2026) and the rebuild of the partner and exhibitor web pages from the Climb27 packs (October 2026)
-  version: "1.14"
+  sources: the ClimbUK brand book, the Climb27 homepage and affiliate page, the decision that every asset ships with sources the team can edit in free tools (October 2026), the decision to keep team-only material in an internal folder that is never published (October 2026), the review of the posts for an organiser ClimbUK partners with (October 2026), the reviews of the Climb27 flyers (October 2026), the review of the Climb26 sales brochures (October 2026), the two reviews of the Climb27 sales brochures (October 2026), the two reviews of the partners web pages (October 2026) and the rebuild of the partner and exhibitor web pages from the Climb27 packs (October 2026) and the Instagram posts that failed from Odoo Social Marketing with PNG images (December 2026)
+  version: "1.15"
 ---
 
 # ClimbUK visual style
@@ -155,5 +155,6 @@ Everything the brand makes can be edited by the team with free tools. Every file
 - Text meets its contrast pair at the size it will be seen (screens and signage: check at viewing distance). Hand-held print (flyers, leaflets, programmes) uses 12pt or larger for every line, with bleed of 5% of the shorter trim edge (at least 3mm): see `guidelines/print.md`. Logos sit on a calm ground (a fade or solid), never over hands or faces; move the photo down to make room rather than shrinking the logo.
 - On a ticket page the next step (a ticket or call button) is never more than two scrolls away, and release or sold-out states are written in words, not colour alone.
 - The file is named `<brand>_<surface>_<variant>_<size>.<ext>`, for example `climb27_zoom-bg_stage-light_1920x1080.png`.
+- **Social posts are JPG.** Every image for a social post (Odoo Social Marketing, or any scheduler that posts to Instagram, Facebook, LinkedIn or X) is uploaded as an sRGB JPG at quality 90, never a PNG: Instagram refuses PNG posts from Odoo, and every other platform takes JPG. Export the JPG from the finished PNG or the SVG master, flattened on the post's own ground (no transparency), at the platform size, for example `climb27_instagram-post_stage-light_1080x1350.jpg`. Keep the PNG beside it as the finished file.
 - Anything you show as a preview exists in the brand pack (and the shared brand hub) as a real file, not only as a screenshot. Hub components are live HTML and CSS, so the theme and size switches work on them.
 - Any brand preference or decision a person gave you while you worked is now in this skill, its guideline and, where it can be checked, the copy checker (see "The pack learns as it goes" in the brand pack's AGENTS.md). Do not leave it only in a chat or a memory.
